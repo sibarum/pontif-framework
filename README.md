@@ -86,8 +86,10 @@ highlights.
 
 You need **JDK 25** and **Maven 3.9+**. A [GraalVM
 JDK](https://www.graalvm.org/downloads/) is recommended — any JDK 25 runs Pontif,
-but GraalVM is what builds the native binaries. There is nothing else to install:
-the GUI, plotting, and math libraries are all in the build.
+but GraalVM is what builds the native binaries. The command-line tool needs nothing
+else: `pontif-cli` and the modules it builds with `-am` (the compiler, the runtime, and
+the math and events libraries) depend only on artifacts from Maven Central. The GUI,
+plotting, GPU, and editor modules need more — see [Build and test](#build-and-test).
 
 ```bash
 git clone https://github.com/sibarum/pontif-framework.git
@@ -413,7 +415,25 @@ falls back to the editor jar via `java -jar`. Overrides: `PONTIF_EDITOR_EXE` /
 
 ## Build and test
 
-[Install it](#install-it) covers the short path. To build and test everything:
+[Install it](#install-it) covers the short path, which builds `pontif-cli` alone and
+needs nothing beyond Maven Central. The full reactor does not: several modules depend on
+sibling projects that are not published, so each must first be `mvn install`-ed into
+`~/.m2` from its own checkout:
+
+| Sibling project | Artifacts | Needed by |
+| --- | --- | --- |
+| `supirvast` | `dev.supirvast:vastir`, `vastir-tools`, `vastir-preview` | `pontif-supirvast`, `pontif-gpu`, `pontif-builtin-vulkan` |
+| `vexelray-gui` | `dev.vexelray.gui:vexelray-gui-core`, `vexelray-gui-widget` | `pontif-builtin-anybox` |
+| `vexelray` | `dev.vexelray:vexelray-os-{windows,linux,macos}` (one per OS) | `pontif-builtin-anybox` |
+| `tactroller` | `sibarum.tactroller:tactroller-{windows,linux,macos}` (one per OS) | `pontif-builtin-anybox` |
+| `vexelray-framework` | `dev.vexelray.framework:vexelray-framework-shell`, `vexelray-framework-automation` | `pontif-host` |
+| `atchung` | `sibarum.atchung:atchung-core`, plus `sibarum.elektro.queue:elektroq-*` from its `elektroq` module | `pontif-host` (atchung-core), `pontif-builtin-net` (elektroq) |
+| `dasum-gui-shi` | `sibarum.dasum.gui:dasum-*` | `pontif-builtin-gui` (plotting) |
+
+Module dependencies carry these along: `pontif-builtin-anybox` builds on `pontif-host`, and
+`pontif-builtin-gui` on `pontif-builtin-net`. `pontif-playground` (the editor) bundles the
+GUI, plotting, net, shape, GPU, and Vulkan modules, so it needs every sibling above — as
+does the native editor build. With those installed, build and test everything:
 
 ```bash
 mvn clean install              # build all modules

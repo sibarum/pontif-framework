@@ -1,7 +1,10 @@
 # GPU compute kernels in Pontif (via SuperVast → SPIR-V → Vulkan)
 
-**Status: PLANNING — 2026-07-05.** The first real use-case of SuperVast as *the* Pontif→GPU
-substrate: run an explicitly-marked data-parallel iteration as a compute kernel on the GPU,
+**Status: IN PROGRESS — planned 2026-07-05; Slices 1, 2 (2a–2c), multi-output kernels and 5a
+(Decimal scalar kernels) LANDED by 2026-07-06; Slices 3, 4 and 5b/5c (vec3/mat4) still open.**
+`pontif-supirvast` and `pontif-gpu` are modules of the parent reactor.
+
+The first real use-case of SuperVast as *the* Pontif→GPU substrate: run an explicitly-marked data-parallel iteration as a compute kernel on the GPU,
 wired end-to-end into Pontif (a `.ptf` program dispatches and consumes a real kernel — not a
 Java unit test). Deliberately planned + sliced so no piece is overwhelming and there is **no
 future unification project** (build async on the event substrate from the start, not a
@@ -11,7 +14,7 @@ Markers: **RULED** (settled with James) · **OPEN** (needs a ruling) · **DERIVE
 
 ## Context / vision
 
-`SuperVast` (`~/IdeaProjects/supirvast`) is a general GPU-program IR — `core` spans **kernels
+`SuperVast` (the sibling `supirvast` checkout) is a general GPU-program IR — `core` spans **kernels
 and shaders** (it has `VertexFragmentShaderTest`/`MvpShaderTest`/`TextureShaderTest`, floats,
 `vec3`, `mat4`, the full `GLSL.std.450` `MathFn` set, textures, structured control flow) and
 lowers to **SPIR-V** (compute + graphics) and, via `spirv-cross`, to GLSL/HLSL/MSL. So it is
@@ -143,13 +146,15 @@ not a later reconciliation.
 
 ## Dependencies / reality (honest)
 
-- **`KernelLowering` lives on branch `war/supirvast-streams`** (Int-only: `IrExpr.Iterate` →
-  SuperVast `KernelSpec` for map+zip; `ExprLowering`/`SortLowering`/`ValueMarshaller`; targets the
-  `Accelerator` facade). Not on master; `pontif-supirvast` is **not in the parent reactor**
-  (keeps GPU deps out of the core build); SuperVast must be `mvn install`-ed in `~/.m2`. Slice 1
-  begins by reviving + building this against current master + current SuperVast.
-- **Events async is unbuilt.** Dispatch is synchronous; the scheduler/threads/mailbox (events
-  Slice 2) and the completion-handle are design-only. Genuine async GPU needs *some* of this. The
+- **`KernelLowering` lived on branch `war/supirvast-streams`** (Int-only at the time: `IrExpr.Iterate`
+  → SuperVast `KernelSpec` for map+zip; `ExprLowering`/`SortLowering`/`ValueMarshaller`; targets the
+  `Accelerator` facade). Slice 1a revived it onto the main line, and `pontif-supirvast` and
+  `pontif-gpu` are now modules of the parent reactor (still kept out of `pontif-runtime`, so the GPU
+  dependencies stay off the core runtime's classpath). SuperVast must be `mvn install`-ed in `~/.m2`
+  for the reactor to build.
+- **Events async was unbuilt at planning time** (Slices 2a–2c since built the GPU's share of it,
+  below). Dispatch was synchronous; the scheduler/threads/mailbox (events
+  Slice 2) and the completion-handle were design-only. Genuine async GPU needs *some* of this. The
   GPU kernel is the **forcing function** for a *minimal* async-events capability — we build only
   what GPU needs, co-designed, rather than the whole async-events war first.
 - **float/vec3 lowering** is needed for shaders and richer kernels; Int-first keeps Slice 1 small.
@@ -229,7 +234,7 @@ end-to-end from a `.ptf`, synchronous, wired into Pontif via two opt-in modules.
     multi-output LANDED, see below; multi-field emit still needs the emit-split generalized); the parser
     gap on `main ( &spread:… )` (bare spread inside the `main` paren — use the trailing form); `!!`
     recovery via `match [!!]`; a real worker/mailbox scheduler for the general event substrate.
-    - **SuperVast enablers LANDED (2026-07-05, upstream `~/IdeaProjects/supirvast`).** Two primitives
+    - **SuperVast enablers LANDED (2026-07-05, upstream, in the sibling `supirvast` checkout).** Two primitives
       Pontif's kernel-reuse / destroy / concurrency slices will consume, verified on a Vulkan device:
       (1) **per-handle release** — `Accelerator.release(KernelHandle)` / `KernelHandle.close()` frees
       one kernel's pipeline without dropping the whole context (degraded-not-dead: a released handle

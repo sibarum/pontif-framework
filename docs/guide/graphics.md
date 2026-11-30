@@ -8,8 +8,9 @@ overview, see the root [README](../../README.md).*
 > **Heads-up:** the `pontif.gui` / `pontif.plot` / `pontif.shape` / `pontif.gpu`
 > modules live in the `pontif-builtin-*` and `pontif-gpu` packages, outside the core
 > `pontif-runtime` — so the snippets on this page open a real window or need a GPU on
-> the classpath, and are illustrative rather than pinned by the snippet test the way
-> the rest of the guide is.
+> the classpath, and are not pinned by the runtime's snippet test the way the rest of
+> the guide is. (The CSG and attribute-field shape snippets are pinned instead by
+> `pontif-builtin-shape`'s `RenderLoweringTest`.)
 
 ## Contents
 
@@ -20,34 +21,53 @@ overview, see the root [README](../../README.md).*
 
 ## The GUI framework
 
-`pontif.gui` drives a native window through that same trait-and-event machinery.
-Elements are plain structs — `Label`, `Button`, `Column` — and `window(cfg, tree)` is
-the effect that renders them. Interactivity rides the event substrate: subtype the
-library `Button` into a type *you* own (the orphan rule forbids adding a method to a
-type you don't), give it the `Clickable` trait, and have `onClick` **emit** — so a
-click becomes an event your `action`s react to.
+`pontif.gui` is **Anybox**: a GUI built from **one element**, the `Box`. A row is a Box
+with a direction, a text is a Box carrying a string, a button is a Box that reports being
+clicked — `row`, `column`, `text`, `button(id, label)`, and `field(id, initial)` are the
+constructors. Everything a Box can look like is a small style value appended by a fluent
+method (`.gap(Rem(1.0))`, `.background(Role.Panel)`, `.padding(Dp(24.0))`), and the last
+one of a kind wins, the way a stylesheet reads. Sizes are relative (`Rem` zooms with the
+type, `Dp` honours display density) and a colour is always a `Role`, never a literal, so
+switching the palette re-colours every widget. `window(cfg, root)` is the effect that
+opens a window and renders the tree.
+
+Interactivity rides the event substrate. A button reports a click as `Clicked(id)` and a
+field reports each edit as `TextChanged(id, text)`; both are `GuiEvent`s, so one stateful
+`conduit` folds every GUI event into the app model. To change what is on screen it
+**emits** a targeted command, `SetText(id, text)`: one update for the one Box with that
+`id`, never a rebuild of the tree. This is the counter from
+`pontif-builtin-anybox/examples/counter.ptf` (its comments trimmed), with no app state held
+anywhere but the conduit:
 
 ```pontif
-requires pontif.gui.{Label, Button, Column, window, Clickable}
-requires pontif.events.{StdOut}
+requires pontif.gui.{column, text, button, Rem, Dp, Role, Placement, window,
+                     GuiEvent, Clicked, SetText}
 
-struct PushButton:[Button](text:String)
-assign trait PushButton:Clickable {
-  onClick():_ -> emit StdOut("button clicked!")  this
-}
+struct Model(count:Int)
 
-main (
-  let lbl = Label("Press the Button")
-  let btn = PushButton("Press me")
-  window({title = "Hello"}, {
-    Column("center", "middle", {lbl, btn})
-  })
+conduit app(e:GuiEvent, s:Model):Model from Model(0) -> (
+  let m2 = match e { [Clicked] -> Model(s.count + 1)  [_] -> s }
+  emit SetText("count", m2.count + "")
+  m2
 )
+
+main ( window({title = "Counter"},
+  column({
+      text("0").id("count").textSize(Rem(3.0)).textColor(Role.Accent),
+      button("inc", "increment")
+    })
+    .background(Role.Panel).corner(Rem(1.0)).border(Rem(0.1), Role.Line)
+    .lit(true).elevation(Rem(1.25))
+    .padding(Dp(24.0)).gap(Rem(1.0))
+    .justify(Placement.Center).align(Placement.Center)) )
 ```
 
-The backing toolkit is the author's own flexbox / OpenGL library; `pontif.gui` is the
-only module that depends on it, and it is installed by the GUI launcher rather than the
-bare runtime.
+Fields are uncontrolled: `initial` only seeds a field, which then owns its buffer (caret,
+selection, undo, clipboard), so fold its `TextChanged` to drive *other* widgets rather than
+writing it back. The module lives in `pontif-builtin-anybox` and renders through
+[vexelray-gui](https://github.com/sibarum/vexelray-gui), which needs a Vulkan-capable GPU;
+`mvn -pl pontif-builtin-anybox -am exec:exec -Dptf=examples/counter.ptf` runs the example.
+The full design is in [docs/anybox.md](../anybox.md).
 
 ## Plotting
 
@@ -89,13 +109,16 @@ main ( plotLine(Parabola()) )
 `pontif.shape` composes 3D geometry as **signed distance fields**: a shape is a function
 giving the signed distance to its surface (negative inside, zero on it, positive outside).
 Primitives, boolean modifiers, and transforms are all one `SdfShape`, so they nest freely,
-and `render` ray-marches whatever you build into a window as a crisp solid surface. Start
-with a primitive:
+and `raymarch` turns whatever you build into a crisp, sphere-traced solid view. A view is
+a **value**, not a draw call: `raymarch` lowers the shape's distance function to a GLSL
+`float map(vec3 p)` and pairs it with the shape's bounding box, and a renderer on the
+classpath draws it — with none present, what you see is the value itself. Start with a
+primitive:
 
 ```pontif
-requires pontif.shape.{Sphere, render}
+requires pontif.shape.{Sphere, raymarch}
 
-main ( render(Sphere(1.0)) )   # ray-marches the sphere's distance field into a window
+main ( raymarch(Sphere(1.0)) )   # the sphere's distance field, lowered to a ray-march view
 ```
 
 Because every operator returns another `SdfShape`, **constructive solid geometry** and
@@ -104,18 +127,18 @@ Because every operator returns another `SdfShape`, **constructive solid geometry
 the origin (the third argument is the anchor — the adjustable pivot):
 
 ```pontif
-requires pontif.shape.{Sphere, translate, rotateY, difference, render}
+requires pontif.shape.{Sphere, translate, rotateY, difference, raymarch}
 
-main ( render(rotateY(
+main ( raymarch(rotateY(
   difference(Sphere(1.2), translate(Sphere(0.8), {0.9, 0.0, 0.0})),
   30.0, {0.0, 0.0, 0.0})) )
 ```
 
 The full set: `translate` / `scale` / `rotateX`/`rotateY`/`rotateZ` (each about an anchor),
 `union` / `intersect` / `difference` / `smoothUnion` (a filleted blend), and `distanceAt`
-to query the field at any point. Two ways to view a shape: `render` (a crisp GPU
-sphere-traced surface) and `previewGradientField` (the SDF sampled into a glowing
-volumetric view of its gradient field).
+to query the field at any point. Two ways to view a shape: `raymarch(s)` (a
+`Raymarch` — a crisp GPU sphere-traced surface) and `gradientField(s)` (a `GradientField`
+— the SDF sampled into a glowing volumetric view of its gradient field).
 
 You can also attach **arbitrary data** to a shape — but as a *field* (a value defined at
 every point), not a per-vertex array, because no vertices exist yet: they're only born
@@ -125,15 +148,15 @@ limitation. A field is a `ScalarField` — a value defined by a method, just lik
 distance — and `attr` bundles it with a shape by name:
 
 ```pontif
-requires pontif.shape.{Sphere, ScalarField, attr, shapeOf, attrAt, render}
+requires pontif.shape.{Sphere, ScalarField, attr, shapeOf, attrAt, raymarch}
 
 # a "height" field: defined at every point (here, the z coordinate), NOT stored per vertex
 struct Height()
 assign trait Height:ScalarField { valueAt(x:Decimal, y:Decimal, z:Decimal):Decimal -> z }
 
-# attach the field to the sphere; shapeOf hands the geometry back to render, and attrAt
+# attach the field to the sphere; shapeOf hands the geometry back to raymarch, and attrAt
 # samples the field on demand — attrAt(attr(Sphere(1.0), "height", Height()), 0.0, 0.0, 0.5) is 0.5
-main ( render(shapeOf(attr(Sphere(1.0), "height", Height()))) )
+main ( raymarch(shapeOf(attr(Sphere(1.0), "height", Height()))) )
 ```
 
 Setting an object's *color* works the same way — a colour field over the object becomes
@@ -194,10 +217,12 @@ is the generic real type); a tuple return (`… -> {x+y, x*y}`) is a multi-outpu
 `Stream[{…}]`, and eagerly-bound kernels dispatch concurrently (across the device's compute queues) and
 synchronize at their spreads. `vec3`/`mat4` (the shader on-ramp) build on this.
 
-GPU support is **opt-in**: `pontif.gpu` (and `pontif-supirvast`, which owns the Vulkan/SuperVast
-dependencies) live outside the core build and are discovered only when on the classpath — so
-`on Gpu` lights up where GPU support is present and is an honest "not loaded" error where it
-isn't.
+GPU support is **opt-in at run time**: `pontif.gpu` (and `pontif-supirvast`, which owns the
+Vulkan/SuperVast dependencies) are modules of the main build but stay out of `pontif-runtime`,
+and are discovered only when on the classpath — so `on Gpu` lights up where GPU support is
+present and is an honest "not loaded" error where it isn't. Building them needs SuperVast
+installed in `~/.m2` (see [Build and test](../../README.md#build-and-test)); SuperVast has a
+CPU fallback, so `… on Gpu` runs even without a Vulkan device.
 
 ---
 
