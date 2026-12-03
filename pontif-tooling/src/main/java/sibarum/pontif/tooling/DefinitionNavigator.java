@@ -33,8 +33,10 @@ import java.util.stream.Stream;
  * half-finished import. Precedence, first match wins:
  * <ol>
  *   <li><b>This file</b> — the editor buffer's own declarations (shown verbatim).</li>
- *   <li><b>Sibling modules</b> — {@code .ptf} files in the open file's directory,
- *       shown as their real on-disk source.</li>
+ *   <li><b>Sibling modules</b> — {@code .ptf} files in the resolution folder and every
+ *       folder below it (an editor passes its project's root, the folder with the
+ *       {@code module.toml}), shown as their real on-disk source and labelled by their
+ *       path from that folder.</li>
  *   <li><b>Builtins</b> — {@link BuiltinModules#all()}, then the extra modules
  *       this navigator was made with. A builtin with real source shows it;
  *       one built from IR is reflected back to Pontif source.</li>
@@ -84,7 +86,7 @@ public final class DefinitionNavigator {
         this.extras = java.util.Collections.unmodifiableMap(parsed);
     }
 
-    /** A navigator over the registered builtins and the editor's own folder, and nothing else. */
+    /** A navigator over the registered builtins and the editor's project, and nothing else. */
     public static DefinitionNavigator builtinsOnly() {
         return new DefinitionNavigator(Map.of());
     }
@@ -288,8 +290,10 @@ public final class DefinitionNavigator {
 
     /**
      * Resolve {@code name} to its defining source. {@code editorContent} is the
-     * live editor buffer; {@code resolveDir} is the open file's directory (null
-     * for an unsaved buffer — sibling search is then skipped). Never throws.
+     * live editor buffer; {@code resolveDir} is the folder its siblings are found
+     * under: its project's root, or else its own folder (null for an unsaved buffer —
+     * sibling search is then skipped). A sibling's label is its path from there, with
+     * {@code /}. Never throws.
      */
     public Optional<Target> resolve(String editorContent, String name, Path resolveDir) {
         if (name == null || name.isEmpty()) return Optional.empty();
@@ -408,21 +412,26 @@ public final class DefinitionNavigator {
 
     // --- sibling sources ----------------------------------------------------
 
-    /** {@code .ptf} files in {@code dir}, name → contents; unreadable files skipped. */
+    /**
+     * {@code .ptf} files in {@code dir} and every folder below it, the same files the compiler's
+     * {@code ModuleResolver} scans: their {@code dir}-relative path (with {@code /}) → contents, sorted by
+     * that path. A namespace is named by its header, not its folder, so a project's modules can be anywhere
+     * under its root. Unreadable files and folders are skipped.
+     */
     private static Map<String, String> siblingSources(Path dir) {
         Map<String, String> out = new TreeMap<>();
-        try (Stream<Path> files = Files.list(dir)) {
-            files.filter(p -> p.getFileName().toString().endsWith(".ptf"))
+        try (Stream<Path> files = Files.walk(dir)) {
+            files.filter(p -> p.getFileName().toString().endsWith(".ptf") && Files.isRegularFile(p))
                  .forEach(p -> {
                      try {
-                         out.put(p.getFileName().toString(),
+                         out.put(dir.relativize(p).toString().replace('\\', '/'),
                                  Files.readString(p, StandardCharsets.UTF_8));
                      } catch (IOException ignored) {
                          // unreadable sibling — skip it
                      }
                  });
-        } catch (IOException ignored) {
-            // directory not listable — no siblings
+        } catch (IOException | java.io.UncheckedIOException ignored) {
+            // a folder not listable — the siblings found so far, or none
         }
         return out;
     }

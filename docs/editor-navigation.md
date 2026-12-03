@@ -75,7 +75,9 @@ explicit one-off, and erring toward "find it somewhere" beats refusing on a
 half-finished import. Precedence, first match wins:
 
 1. **This file** — the editor buffer's own declarations, shown verbatim.
-2. **Sibling modules** — `.ptf` files in the open file's directory, real on-disk source.
+2. **Sibling modules** — `.ptf` files in the resolution folder and every folder below it, as the
+   compiler's `ModuleResolver` scans them (an editor passes its project's root; the playground, the open
+   file's directory), real on-disk source, labelled by their path from that folder.
 3. **Builtins** — `BuiltinModules.all()` plus the GUI extension (see below).
 
 A clicked name matches a declaration when it equals it **or is its last dotted

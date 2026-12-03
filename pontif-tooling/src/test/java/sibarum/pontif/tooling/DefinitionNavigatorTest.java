@@ -149,6 +149,25 @@ class DefinitionNavigatorTest {
         assertTrue(mods.contains("std.common") && mods.contains("std.proof"), () -> mods.toString());
     }
 
+    /** A module that exports {@code total}, as a project's file would hold it. */
+    private static final String BOOKS = "module my.books\nexports @.{total}\n\n"
+            + "function total(n:Int):Int -> n + 1\n";
+
+    @Test
+    void siblings_areFoundInEveryFolderBelowTheResolutionFolder(@org.junit.jupiter.api.io.TempDir Path root)
+            throws java.io.IOException {
+        // A namespace is named by its header, not its folder: the compiler finds a module anywhere under the
+        // project's root, so navigation does too, labelled by its path from there.
+        java.nio.file.Files.createDirectories(root.resolve("lib/money"));
+        java.nio.file.Files.writeString(root.resolve("lib/money/books.ptf"), BOOKS);
+        assertEquals(java.util.List.of("my.books"), NAV.exporters("total(1)", "total", root));
+        Optional<DefinitionNavigator.Target> t = NAV.resolve("requires my.books.{total}\ntotal(1)", "total", root);
+        assertTrue(t.isPresent());
+        assertEquals("lib/money/books.ptf", t.get().moduleLabel());
+        assertEquals("total", highlighted(t.get()));
+        assertTrue(NAV.allModules("0", root).stream().anyMatch(m -> m.module().equals("my.books") && !m.builtin()));
+    }
+
     @Test
     void insertRequires_addsFreshLineAfterModuleHeader() {
         String src = "module app\n\nmain ( 0 )\n";
