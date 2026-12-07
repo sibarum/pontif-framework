@@ -82,7 +82,7 @@ public final class PontifWiring extends Wiring {
     }
 
     @Override
-    public AppInfo info() {
+    public AppInfo app() {
         return info;
     }
 
