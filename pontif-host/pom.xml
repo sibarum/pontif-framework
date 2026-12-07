@@ -21,8 +21,8 @@
       never learns that a container exists.
     -->
     <properties>
-        <framework.version>0.2.0-SNAPSHOT</framework.version>
-        <atchung.version>1.4-SNAPSHOT</atchung.version>
+        <framework.version>0.2.1-SNAPSHOT</framework.version>
+        <atchung.version>1.5-SNAPSHOT</atchung.version>
     </properties>
 
     <dependencies>
