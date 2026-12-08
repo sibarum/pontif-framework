@@ -1,6 +1,6 @@
 package sibarum.pontif.host;
 
-import dev.vexelray.framework.api.Component;
+import dev.vexelray.runtime.api.Component;
 import dev.vexelray.runtime.core.Inboxes;
 import dev.vexelray.framework.shell.Shell;
 import sibarum.atchung.Inbox;

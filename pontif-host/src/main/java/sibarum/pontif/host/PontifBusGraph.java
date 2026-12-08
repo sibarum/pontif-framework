@@ -43,7 +43,7 @@ public final class PontifBusGraph {
             String part = FrameworkLaneTransport.inboxName(lane);
             String seat = FrameworkLaneTransport.seat(lane);
             parts.add("part component " + part + " lane="
-                    + (seat.equals(dev.vexelray.framework.api.Component.DEFAULT_LANE) ? "logic" : seat));
+                    + (seat.equals(dev.vexelray.runtime.api.Component.DEFAULT_LANE) ? "logic" : seat));
             hears(part + "#edges", FrameworkLaneTransport.edges(lane), capacity);
             hears(part + "#samples", FrameworkLaneTransport.samples(lane), capacity);
             sendsToLanes(part);
